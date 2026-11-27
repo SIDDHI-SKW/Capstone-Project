@@ -222,7 +222,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-cred.tx/
+cred.txt/
 .vscode/
 local-s3/
 data/
