@@ -227,3 +227,4 @@ cred.tx/
 local-s3/
 data/
 models/
+.dvc/
