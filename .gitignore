@@ -222,6 +222,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-cred.txt
-.vscode
-local_s3
+cred.tx/
+.vscode/
+local-s3/
+data/
+models/
