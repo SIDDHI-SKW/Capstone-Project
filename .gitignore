@@ -225,5 +225,4 @@ __marimo__/
 cred.txt/
 .vscode/
 local-s3/
-data/
 models/
