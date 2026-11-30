@@ -228,3 +228,4 @@ models/
 cred.txt
 .env
 .env.*
+data/
