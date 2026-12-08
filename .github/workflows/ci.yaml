@@ -81,6 +81,10 @@ jobs:
             --password-stdin \
             ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com
 
+      - name: Check AWS Identity
+        run: |
+         aws sts get-caller-identity
+
       # 11. Build Docker Image
       - name: Build Docker image
         if: success()
