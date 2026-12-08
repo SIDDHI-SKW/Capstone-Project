@@ -1,3 +1,4 @@
+
 name: CI Pipeline
 
 on: push
@@ -7,89 +8,139 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: checkout code
-        uses: actions/checkout@v3
+      # 1. Checkout Code
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - name: setup python
-        uses: actions/setup-python@v2
+      # 2. Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.10'
 
+      # 3. Cache Dependencies
       - name: Cache pip dependencies
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
-      - name: install dependencies
+      # 4. Install Dependencies
+      - name: Install dependencies
         run: |
+          python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: run pipeline
+      # 5. Run DVC Pipeline
+      - name: Run pipeline
         env:
           CAPSTONE_TEST: ${{ secrets.CAPSTONE_TEST }}
         run: |
           dvc repro
 
+      # 6. Model Testing
       - name: Run model tests
         env:
           CAPSTONE_TEST: ${{ secrets.CAPSTONE_TEST }}
         run: |
           python -m unittest tests/test_model.py
 
+      # 7. Promote Model
       - name: Promote model to production
         if: success()
         env:
           CAPSTONE_TEST: ${{ secrets.CAPSTONE_TEST }}
-        run: python scripts/promote_model.py
+        run: |
+          python scripts/promote_model.py
 
+      # 8. Flask Testing
       - name: Run Flask app tests
         if: success()
         env:
           CAPSTONE_TEST: ${{ secrets.CAPSTONE_TEST }}
-        run: python -m unittest tests/test_flask_app.py
+        run: |
+          python -m unittest tests/test_flask_app.py
 
+      # 9. Configure AWS Credentials
+      - name: Configure AWS credentials
+        if: success()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      # 10. Login to AWS ECR
       - name: Login to AWS ECR
         if: success()
         run: |
-            aws configure set aws_access_key_id ${{ secrets.AWS_ACCESS_KEY_ID }}
-            aws configure set aws_secret_access_key ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-            aws configure set region ${{ secrets.AWS_REGION }}
-            aws ecr get-login-password --region ${{ secrets.AWS_REGION }} | docker login --username AWS --password-stdin ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+          aws ecr get-login-password --region us-east-1 | docker login \
+            --username AWS \
+            --password-stdin \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com
 
+      # 11. Build Docker Image
       - name: Build Docker image
+        if: success()
         run: |
-            docker build -t ${{ secrets.ECR_REPOSITORY }}:latest .
+          docker build -t ${{ secrets.ECR_REPOSITORY }}:latest .
 
+      # 12. Tag Docker Image
       - name: Tag Docker image
+        if: success()
         run: |
-            docker tag ${{ secrets.ECR_REPOSITORY }}:latest \
-            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ secrets.ECR_REPOSITORY }}:latest
+          docker tag ${{ secrets.ECR_REPOSITORY }}:latest \
+            ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/${{ secrets.ECR_REPOSITORY }}:latest
 
-    
-      - name: Check Docker Authentication
-        run: docker info
-
+      # 13. Push Docker Image
       - name: Push Docker image to ECR
+        if: success()
         run: |
-          docker push ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ secrets.ECR_REPOSITORY }}:latest
+          docker push ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com/${{ secrets.ECR_REPOSITORY }}:latest
 
+      # 14. Setup kubectl
       - name: Set Up kubectl
-        uses: azure/setup-kubectl@v3
+        if: success()
+        uses: azure/setup-kubectl@v4
         with:
           version: 'latest'
-      
-      - name: Update kubeconfig
-        run: |
-          aws eks update-kubeconfig --region us-east-1 --name flask-app-cluster
 
+      # 15. Connect to EKS
+      - name: Update kubeconfig
+        if: success()
+        run: |
+          aws eks update-kubeconfig \
+            --region us-east-1 \
+            --name flask-app-cluster
+
+      # 16. Verify EKS Connection
+      - name: Verify EKS connection
+        if: success()
+        run: |
+          kubectl get nodes
+
+      # 17. Create Kubernetes Secret
       - name: Create Kubernetes Secret
+        if: success()
+        env:
+          CAPSTONE_TEST: ${{ secrets.CAPSTONE_TEST }}
         run: |
           kubectl create secret generic capstone-secret \
-            --from-literal=CAPSTONE_TEST=${{ secrets.CAPSTONE_TEST }} --dry-run=client -o yaml | kubectl apply -f -
+            --from-literal=CAPSTONE_TEST="$CAPSTONE_TEST" \
+            --dry-run=client -o yaml | kubectl apply -f -
 
+      # 18. Deploy to EKS
       - name: Deploy to EKS
+        if: success()
         run: |
           kubectl apply -f deployment.yaml
+
+      # 19. Verify Deployment
+      - name: Verify Deployment
+        if: success()
+        run: |
+          kubectl get deployments
+          kubectl get pods
+          kubectl get services
